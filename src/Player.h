@@ -27,10 +27,16 @@ typedef struct Player {
     int max_hp;
     int stamina;
     int max_stamina;
+    int attack;
+    int defense;
+    int stunned;
+    int bleed_turns;
+    int bleed_damage;
     int gold;
     int x;
     int y;
     int inventory[INV_SIZE];
+    int inventory_count[INV_SIZE];
     Farmhouse farmhouse;
 } Player;
 
@@ -41,6 +47,7 @@ void show_card(const Player *player,
                        const GameTime *time);
 void rest(Player *player);
 int upgrade_house(Player *player);
+int inventory_add_item(Player* player, int item_id);
 void show_inventory(const Player *player,
                             const char item_names[ITEMS_COUNT][ITEM_LEN]);
 void put_item(Player *player,
