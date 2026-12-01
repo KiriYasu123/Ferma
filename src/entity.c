@@ -107,7 +107,61 @@ void entity_remove_from_map(Map *map, Entity *entity) {
     if (map == NULL || entity == NULL || map->cells == NULL) return;
     if (entity->x < 0 || entity->x >= map->width ||
         entity->y < 0 || entity->y >= map->height) return;
+// считаем урон с учетом защиты
+int entity_calculate_damage(int attack, int defense) {
+    int damage = attack - defense / 2;
+    return damage < 1 ? 1 : damage;
+}
 
+// шанс на оглушение и кровотечение
+AttackEffects entity_roll_effects(int base_attack) {
+    AttackEffects effects = { 0, 0, 0 };
+
+    if (rand() % 100 < STUN_CHANCE) {
+        effects.stunned = 1;
+    }
+    if (rand() % 100 < BLEED_CHANCE) {
+        effects.bleed_turns = 3;
+        effects.bleed_damage = base_attack * 20 / 100;
+        if (effects.bleed_damage < 1) effects.bleed_damage = 1;
+    }
+    return effects;
+}
+
+// уменьшаем хп от кровотечения
+BleedTickResult entity_apply_bleeding(Map *map, Player *player,
+                                      int *monsters_defeated) {
+    BleedTickResult result = { 0, 0, 0, 0 };
+
+    if (map == NULL || player == NULL) return result;
+
+    if (player->bleed_turns > 0) {
+        result.player_damage = player->bleed_damage;
+        player->hp -= result.player_damage;
+        --player->bleed_turns;
+        if (player->hp <= 0) {
+            result.player_died = 1;
+            return result;
+        }
+    }
+
+    for (int i = 0; i < map->entity_count; ++i) {
+        Entity *entity = &map->entities[i];
+        if (!entity->alive || entity->type != ENT_MONSTER ||
+            entity->bleed_turns <= 0)
+            continue;
+
+        entity->hp -= entity->bleed_damage;
+        --entity->bleed_turns;
+        if (entity->hp <= 0) {
+            result.gold_gained += entity->gold_reward;
+            ++result.monsters_killed;
+            ++(*monsters_defeated);
+            entity_remove_from_map(map, entity);
+        }
+    }
+    return result;
+}
     map->cells[entity->y][entity->x] = '.';
     entity->alive = 0;
 }
