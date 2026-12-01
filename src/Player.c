@@ -57,12 +57,16 @@ Player* new_player(void) {
 
     for (int i = 0; i < INV_SIZE; ++i) {
         player->inventory[i] = 0;
+        player->inventory_count[i] = 0;
     }
     player->inventory[0] = 1;
     player->inventory[2] = 2;
     player->inventory[5] = 3;
     player->inventory[7] = 4;
     player->inventory[9] = 5;
+    for (int i = 0; i < INV_SIZE; ++i) {
+        if (player->inventory[i] != 0) player->inventory_count[i] = 1;
+    }
 
     player->farmhouse.level = TENT;
     player->farmhouse.comfort = 1;
@@ -98,7 +102,7 @@ void show_card(const Player* player,
     printf("Время: ");
     print_time(time);
     printf("Инвентарь:\n");
-    print_inventory(player->inventory, item_names);
+    show_inventory(player, item_names);
     printf("========================================\n");
 }
 
@@ -164,7 +168,36 @@ int upgrade_house(Player* player) {
 // показываем инвентарь
 void show_inventory(const Player* player,
     const char item_names[ITEMS_COUNT][ITEM_LEN]) {
-    if (player != NULL) print_inventory(player->inventory, item_names);
+    if (player == NULL) return;
+
+    for (int i = 0; i < INV_SIZE; ++i) {
+        int id = player->inventory[i];
+        if (id < 0 || id >= ITEMS_COUNT) id = 0;
+        printf("Слот %d: [%d] - %s", i, id, item_names[id]);
+        if (id != 0) printf(" x%d", player->inventory_count[i]);
+        printf("\n");
+    }
+}
+
+// ищем свободный слот для предмета
+int inventory_add_item(Player* player, int item_id) {
+    if (player == NULL || item_id <= 0 || item_id >= ITEMS_COUNT) return -1;
+
+    for (int i = 0; i < INV_SIZE; ++i) {
+        if (player->inventory[i] == item_id) {
+            ++player->inventory_count[i];
+            return i;
+        }
+    }
+
+    for (int i = 0; i < INV_SIZE; ++i) {
+        if (player->inventory[i] == 0) {
+            player->inventory[i] = item_id;
+            player->inventory_count[i] = 1;
+            return i;
+        }
+    }
+    return -1;
 }
 
 // кладем предмет в слот
@@ -175,6 +208,7 @@ void put_item(Player* player,
     if (!read_int("Введите индекс слота (0-9): ", 0, INV_SIZE - 1, &slot)) return;
     if (!read_int("Введите ID предмета (0-9): ", 0, ITEMS_COUNT - 1, &item_id)) return;
     player->inventory[slot] = item_id;
+    player->inventory_count[slot] = item_id == 0 ? 0 : 1;
     printf("В слот %d помещён предмет: [%d] - %s\n", slot, item_id,
         item_names[item_id]);
 }
@@ -190,9 +224,10 @@ void drop_item(Player* player,
         printf("Слот %d уже пуст.\n", slot);
         return;
     }
-    printf("Выброшено: [%d] - %s\n", player->inventory[slot],
-        item_names[player->inventory[slot]]);
+    printf("Выброшено: [%d] - %s x%d\n", player->inventory[slot],
+        item_names[player->inventory[slot]], player->inventory_count[slot]);
     player->inventory[slot] = 0;
+    player->inventory_count[slot] = 0;
 }
 
 // объединяем одинаковые предметы и убираем пустые слоты
@@ -240,7 +275,6 @@ void pack_inventory(Player* player,
         merged, used, INV_SIZE);
     show_inventory(player, item_names);
 }
-
 
 // ищем предмет в рюкзаке
 void search_item(const Player* player,
