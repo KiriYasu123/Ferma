@@ -1,8 +1,11 @@
+#define _CRT_SECURE_NO_WARNINGS
 #include "map.h"
 
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
-// на будущее для роста параметров по этажам
+// рост параметров по этажам
 static int scaled_value(int base, int floor) {
     double value = (double)base;
     for (int i = 1; i < floor; ++i) {
@@ -43,6 +46,30 @@ int entity_add_to_map(Map *map, Entity entity) {
     return 0;
 }
 
+// делаем дерево или камень
+static Entity make_resource(int floor) {
+    Entity entity = { 0 };
+    entity.type = (rand() % 2 == 0) ? ENT_TREE : ENT_ROCK;
+    entity.max_hp = scaled_value(
+        entity.type == ENT_TREE ? BASE_TREE_HP : BASE_ROCK_HP, floor);
+    entity.hp = entity.max_hp;
+    entity.drop_item_id = entity.type == ENT_TREE ? ITEM_TREE : ITEM_ROCK;
+    return entity;
+}
+
+// делаем монстра
+static Entity make_monster(int floor) {
+    Entity entity = { 0 };
+    entity.type = ENT_MONSTER;
+    entity.max_hp = scaled_value(BASE_MONSTER_HP, floor);
+    entity.hp = entity.max_hp;
+    entity.attack = scaled_value(BASE_MONSTER_ATTACK, floor);
+    entity.defense = scaled_value(BASE_MONSTER_DEFENSE, floor);
+    entity.gold_reward = MONSTER_GOLD_PER_FLOOR * floor;
+    entity.drop_item_id = ITEM_MEAT;
+    return entity;
+}
+
 // создаем объекты для этажа
 void entity_generate_for_map(Map *map, int floor, int obstacle_percent) {
     int area;
@@ -54,38 +81,24 @@ void entity_generate_for_map(Map *map, int floor, int obstacle_percent) {
 
     area = (map->width - 2) * (map->height - 2);
     resources = area * obstacle_percent / 100;
-    heals = area / 100;
-    monsters = area / 130;
+    heals = area / HEAL_AREA_DIV;
+    monsters = area / MONSTER_AREA_DIV;
 
     if (heals < 1) heals = 1;
     if (monsters < 1) monsters = 1;
 
     for (int i = 0; i < resources; ++i) {
-        Entity entity = { 0 };
-        entity.type = (rand() % 2 == 0) ? ENT_TREE : ENT_ROCK;
-        entity.max_hp = scaled_value(
-            entity.type == ENT_TREE ? BASE_TREE_HP : BASE_ROCK_HP, floor);
-        entity.hp = entity.max_hp;
-        entity.drop_item_id = entity.type == ENT_TREE ? 1 : 2;
-        entity_add_to_map(map, entity);
+        entity_add_to_map(map, make_resource(floor));
     }
 
     for (int i = 0; i < heals; ++i) {
-        Entity entity = { 0 };
-        entity.type = ENT_HEAL;
-        entity_add_to_map(map, entity);
+        Entity heal = { 0 };
+        heal.type = ENT_HEAL;
+        entity_add_to_map(map, heal);
     }
 
     for (int i = 0; i < monsters; ++i) {
-        Entity entity = { 0 };
-        entity.type = ENT_MONSTER;
-        entity.max_hp = scaled_value(BASE_MONSTER_HP, floor);
-        entity.hp = entity.max_hp;
-        entity.attack = scaled_value(BASE_MONSTER_ATTACK, floor);
-        entity.defense = scaled_value(BASE_MONSTER_DEFENSE, floor);
-        entity.gold_reward = 5 * floor;
-        entity.drop_item_id = 8;
-        entity_add_to_map(map, entity);
+        entity_add_to_map(map, make_monster(floor));
     }
 }
 
@@ -107,61 +120,218 @@ void entity_remove_from_map(Map *map, Entity *entity) {
     if (map == NULL || entity == NULL || map->cells == NULL) return;
     if (entity->x < 0 || entity->x >= map->width ||
         entity->y < 0 || entity->y >= map->height) return;
+
+    map->cells[entity->y][entity->x] = '.';
+    entity->alive = 0;
+}
+
+// дописываем текст в журнал событий (last_event)
+void add_event(Trip *trip, const char *text) {
+    size_t used = strlen(trip->last_event);
+
+    // между сообщениями ставим пробел
+    if (used > 0 && used < EVENT_LEN - 1) {
+        trip->last_event[used] = ' ';
+        ++used;
+        trip->last_event[used] = '\0';
+    }
+
+    // дописываем в конец, но не больше, чем влезает
+    strncat(trip->last_event, text, EVENT_LEN - used - 1);
+}
+
 // считаем урон с учетом защиты
-int entity_calculate_damage(int attack, int defense) {
+static int calculate_damage(int attack, int defense) {
     int damage = attack - defense / 2;
     return damage < 1 ? 1 : damage;
 }
 
-// шанс на оглушение и кровотечение
-AttackEffects entity_roll_effects(int base_attack) {
-    AttackEffects effects = { 0, 0, 0 };
+// шанс на оглушение и кровотечение (is_player = 1, если цель - герой)
+static void try_effects(int *stunned, int *bleed_turns, int *bleed_damage,
+                        int base_attack, int is_player, Trip *trip) {
+    char text[TEXT_LEN];
 
     if (rand() % 100 < STUN_CHANCE) {
-        effects.stunned = 1;
+        *stunned = 1;
+        add_event(trip, is_player ? "Вы оглушены!" : "Монстр оглушен!");
     }
     if (rand() % 100 < BLEED_CHANCE) {
-        effects.bleed_turns = 3;
-        effects.bleed_damage = base_attack * 20 / 100;
-        if (effects.bleed_damage < 1) effects.bleed_damage = 1;
+        *bleed_turns = BLEED_TURNS;
+        *bleed_damage = base_attack * BLEED_PERCENT / 100;
+        if (*bleed_damage < 1) *bleed_damage = 1;
+
+        if (is_player) {
+            snprintf(text, sizeof(text), "Кровотечение на %d хода!", BLEED_TURNS);
+            add_event(trip, text);
+        } else {
+            add_event(trip, "Монстр истекает кровью!");
+        }
     }
-    return effects;
 }
 
-// уменьшаем хп от кровотечения
-BleedTickResult entity_apply_bleeding(Map *map, Player *player,
-                                      int *monsters_defeated) {
-    BleedTickResult result = { 0, 0, 0, 0 };
+// добыча дерева и камня
+static void gather_resource(Map *map, Player *player, Entity *entity, Trip *trip,
+                            const char item_names[ITEMS_COUNT][ITEM_LEN]) {
+    char text[TEXT_LEN];
 
-    if (map == NULL || player == NULL) return result;
+    entity->hp -= player->attack;
+    snprintf(text, sizeof(text), "Вы нанесли %d урона объекту. Прочность: %d/%d.",
+             player->attack, entity->hp > 0 ? entity->hp : 0, entity->max_hp);
+    add_event(trip, text);
+
+    if (entity->hp > 0) return;
+
+    entity_remove_from_map(map, entity);
+    ++trip->resources;
+
+    int slot = inventory_add_item(player, entity->drop_item_id);
+    if (slot >= 0) {
+        snprintf(text, sizeof(text), "Вы разрубили объект и получили: %s (слот %d)!",
+                 item_names[entity->drop_item_id], slot);
+        add_event(trip, text);
+    } else {
+        add_event(trip, "Рюкзак полон! Ресурс пропал.");
+    }
+}
+
+// сбор ягод, герой встает на их клетку
+static void pick_heal(Map *map, Player *player, Entity *entity, Trip *trip) {
+    char text[TEXT_LEN];
+
+    player->x = entity->x;
+    player->y = entity->y;
+
+    player->hp += HEAL_HP;
+    player->stamina += HEAL_STAMINA;
+    if (player->hp > player->max_hp) player->hp = player->max_hp;
+    if (player->stamina > player->max_stamina) player->stamina = player->max_stamina;
+
+    entity_remove_from_map(map, entity);
+    snprintf(text, sizeof(text), "Вы собрали целебные ягоды: +%d HP и +%d выносливости.",
+             HEAL_HP, HEAL_STAMINA);
+    add_event(trip, text);
+}
+
+// удар героя по монстру
+static void player_hits(Player *player, Entity *monster, Trip *trip) {
+    char text[TEXT_LEN];
+
+    if (player->stunned) {
+        player->stunned = 0;
+        add_event(trip, "Вы оглушены и пропускаете удар.");
+        return;
+    }
+
+    int damage = calculate_damage(player->attack, monster->defense);
+    monster->hp -= damage;
+    snprintf(text, sizeof(text), "Вы нанесли монстру %d урона.", damage);
+    add_event(trip, text);
+
+    if (monster->hp > 0) {
+        try_effects(&monster->stunned, &monster->bleed_turns, &monster->bleed_damage,
+                    player->attack, 0, trip);
+    }
+}
+
+// ответный удар монстра
+static void monster_hits(Player *player, Entity *monster, Trip *trip) {
+    char text[TEXT_LEN];
+
+    if (monster->stunned) {
+        monster->stunned = 0;
+        add_event(trip, "Монстр оглушен и пропускает ответный удар.");
+        return;
+    }
+
+    int damage = calculate_damage(monster->attack, player->defense);
+    player->hp -= damage;
+    snprintf(text, sizeof(text), "Монстр нанес вам %d урона.", damage);
+    add_event(trip, text);
+
+    if (player->hp > 0) {
+        try_effects(&player->stunned, &player->bleed_turns, &player->bleed_damage,
+                    monster->attack, 1, trip);
+    }
+}
+
+// награда за победу над монстром
+static void monster_defeated(Map *map, Player *player, Entity *monster, Trip *trip,
+                             const char item_names[ITEMS_COUNT][ITEM_LEN]) {
+    char text[TEXT_LEN];
+
+    player->gold += monster->gold_reward;
+    ++trip->monsters;
+    entity_remove_from_map(map, monster);
+    snprintf(text, sizeof(text), "Монстр побежден! Получено %d золота.", monster->gold_reward);
+    add_event(trip, text);
+
+    if (rand() % 100 < TROPHY_CHANCE) {
+        int slot = inventory_add_item(player, monster->drop_item_id);
+        if (slot >= 0) {
+            snprintf(text, sizeof(text), "Трофей: %s (слот %d).",
+                     item_names[monster->drop_item_id], slot);
+            add_event(trip, text);
+        } else {
+            add_event(trip, "Рюкзак полон!");
+        }
+    }
+}
+
+// один обмен ударами
+static void fight_monster(Map *map, Player *player, Entity *monster, Trip *trip,
+                          const char item_names[ITEMS_COUNT][ITEM_LEN]) {
+    player_hits(player, monster, trip);
+
+    if (monster->hp <= 0) {
+        monster_defeated(map, player, monster, trip, item_names);
+        return;
+    }
+    monster_hits(player, monster, trip);
+}
+
+// что делаем с объектом, в который уперлись
+void entity_interact(Map *map, Player *player, Entity *entity, Trip *trip,
+                     const char item_names[ITEMS_COUNT][ITEM_LEN]) {
+    switch (entity->type) {
+    case ENT_TREE:
+    case ENT_ROCK:
+        gather_resource(map, player, entity, trip, item_names);
+        break;
+    case ENT_HEAL:
+        pick_heal(map, player, entity, trip);
+        break;
+    case ENT_MONSTER:
+        fight_monster(map, player, entity, trip, item_names);
+        break;
+    }
+}
+
+// кровотечение у героя и у монстров 
+void entity_bleed_tick(Map *map, Player *player, Trip *trip) {
+    char text[TEXT_LEN];
 
     if (player->bleed_turns > 0) {
-        result.player_damage = player->bleed_damage;
-        player->hp -= result.player_damage;
+        player->hp -= player->bleed_damage;
         --player->bleed_turns;
-        if (player->hp <= 0) {
-            result.player_died = 1;
-            return result;
-        }
+        snprintf(text, sizeof(text), "Кровотечение: вы потеряли %d HP.", player->bleed_damage);
+        add_event(trip, text);
+        if (player->hp <= 0) return;
     }
 
     for (int i = 0; i < map->entity_count; ++i) {
         Entity *entity = &map->entities[i];
-        if (!entity->alive || entity->type != ENT_MONSTER ||
-            entity->bleed_turns <= 0)
+        if (!entity->alive || entity->type != ENT_MONSTER || entity->bleed_turns <= 0)
             continue;
 
         entity->hp -= entity->bleed_damage;
         --entity->bleed_turns;
         if (entity->hp <= 0) {
-            result.gold_gained += entity->gold_reward;
-            ++result.monsters_killed;
-            ++(*monsters_defeated);
+            player->gold += entity->gold_reward;
+            ++trip->monsters;
             entity_remove_from_map(map, entity);
+            snprintf(text, sizeof(text), "Монстр погиб от кровотечения. Получено %d золота.",
+                     entity->gold_reward);
+            add_event(trip, text);
         }
     }
-    return result;
-}
-    map->cells[entity->y][entity->x] = '.';
-    entity->alive = 0;
 }
