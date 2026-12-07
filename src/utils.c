@@ -138,8 +138,8 @@ void print_time(const GameTime *time) {
 
 void add_hours(GameTime *time, int hours) {
     time->hour += hours;
-    while (time->hour >= 24) {
-        time->hour -= 24;
+    while (time->hour >= HOURS_IN_DAY) {
+        time->hour -= HOURS_IN_DAY;
         ++time->day;
     }
 }
@@ -161,7 +161,6 @@ void count_resources(void) {
     while (fscanf(in, "%32s %d", resource_name, &count) == 2) {
         int ch;
         while ((ch = fgetc(in)) == ',' || ch == ' ' || ch == '\t') {
-            /* пропускаем разделители из старого формата файла */
         }
         if (ch != EOF) {
             ungetc(ch, in);
@@ -197,4 +196,19 @@ void count_resources(void) {
     }
     fclose(out);
     printf("Результат записан в %s.\n", OUTPUT_FILE);
+}
+
+// записываем итог похода
+void write_trip_diary(int day, int floor, int resources, int monsters, int rescued) {
+    FILE *file = fopen(DIARY_FILE, "a");
+    if (file == NULL) {
+        printf("Не удалось открыть %s для записи.\n", DIARY_FILE);
+        return;
+    }
+
+    fprintf(file,
+            "День %d | Этаж %d | Ресурсов добыто: %d | Монстров побеждено: %d | Итог: %s\n",
+            day, floor, resources, monsters,
+            rescued ? "экстренная эвакуация" : "возвращение домой");
+    fclose(file);
 }
