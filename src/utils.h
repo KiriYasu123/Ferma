@@ -17,6 +17,9 @@
 #define ITEMS_FILE "items.txt"
 #define INPUT_FILE "input.txt"
 #define OUTPUT_FILE "output.txt"
+#define HOURS_IN_DAY 24
+#define NIGHT_START_HOUR 2
+#define MORNING_HOUR 8
 
 typedef struct GameTime {
     int day;
@@ -34,5 +37,8 @@ int get_id(char item_names[ITEMS_COUNT][ITEM_LEN], const char *name);
 void print_time(const GameTime *time);
 void add_hours(GameTime *time, int hours);
 void count_resources(void);
+
+// дневник похода
+void write_trip_diary(int day, int floor, int resources, int monsters, int rescued);
 
 #endif
