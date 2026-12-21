@@ -2,7 +2,9 @@
 #include "player.h"
 #include "map.h"
 #include "utils.h"
+#include "save.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
@@ -24,7 +26,11 @@ typedef enum MenuChoice {
     MENU_DIARY = 9,
     MENU_ADVENTURE = 10,
     MENU_RESOURCES = 11,
-    MENU_UPGRADE_HOUSE = 12
+    MENU_UPGRADE_HOUSE = 12,
+    // буквенные пункты (вводятся буквами S, L, P)
+    MENU_SAVE = 13,
+    MENU_LOAD = 14,
+    MENU_STATS = 15
 } MenuChoice;
 
 static void show_main_menu(const Player *player) {
@@ -43,7 +49,50 @@ static void show_main_menu(const Player *player) {
            "[9] Записать в дневник\n"
            "[10] Отправиться в приключение\n"
            "[11] Расшифровать старые записи\n"
-           "[12] Улучшить жильё\n");
+           "[12] Улучшить жильё\n"
+           "[S] Сохранить персонажа\n"
+           "[L] Загрузить персонажа\n"
+           "[P] Показать статистику\n");
+}
+
+// читаем номер пункта или букву S/L/P
+static int read_menu_choice(int *choice) {
+    char line[INPUT_LEN];
+    char *end = NULL;
+    long parsed;
+
+    for (;;) {
+        if (!read_line("Введите номер или букву -> ", line, sizeof(line))) return 0;
+
+        if (line[0] != '\0' && line[1] == '\0') {
+            switch (toupper((unsigned char)line[0])) {
+            case 'S': *choice = MENU_SAVE; return 1;
+            case 'L': *choice = MENU_LOAD; return 1;
+            case 'P': *choice = MENU_STATS; return 1;
+            default: break;
+            }
+        }
+
+        parsed = strtol(line, &end, 10);
+        if (end == line || *end != '\0' || parsed < MENU_EXIT || parsed > MENU_UPGRADE_HOUSE) {
+            printf("Ошибка ввода. Введите номер от %d до %d или букву S, L, P.\n",
+                   MENU_EXIT, MENU_UPGRADE_HOUSE);
+            continue;
+        }
+        *choice = (int)parsed;
+        return 1;
+    }
+}
+
+// [S] сохранение (если файл уже есть — спрашиваем, перезаписывать ли)
+static void save_menu(const Player *player, const GameTime *time, const char *path) {
+    if (save_exists(path) &&
+        !confirm("Файл сохранения уже существует. Перезаписать? (да/нет): ")) {
+        printf("Сохранение отменено.\n");
+        return;
+    }
+    if (save_game(player, time, path))
+        printf("Персонаж сохранён в %s.\n", path);
 }
 
 
@@ -150,7 +199,7 @@ static void write_diary(const Player *player, const GameTime *time,
     printf("Запись добавлена в %s.\n", DIARY_FILE);
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
 #ifdef _WIN32
     SetConsoleOutputCP(65001);
     SetConsoleCP(65001);
@@ -160,13 +209,21 @@ int main(void) {
     Player *player = NULL;
     GameTime game_time = { 1, 8 };
     char item_names[ITEMS_COUNT][ITEM_LEN];
+    const char *save_path = SAVE_FILE;
     int choice;
 
     load_items(item_names);
 
+    // быстрая загрузка: ./game save.txt
+    if (argc > 1) {
+        printf("Загружаем профиль из файла: %s\n", argv[1]);
+        if (load_game(argv[1], &player, &game_time)) save_path = argv[1];
+        else printf("Игра запускается в обычном режиме.\n");
+    }
+
     for (;;) {
         show_main_menu(player);
-        if (!read_int("Введите номер -> ", MENU_EXIT, MENU_UPGRADE_HOUSE, &choice)) {
+        if (!read_menu_choice(&choice)) {
             break;
         }
 
@@ -228,6 +285,18 @@ int main(void) {
 
         case MENU_UPGRADE_HOUSE:
             if (require_player(player)) upgrade_house(player);
+            break;
+
+        case MENU_SAVE:
+            if (require_player(player)) save_menu(player, &game_time, save_path);
+            break;
+
+        case MENU_LOAD:
+            load_game(save_path, &player, &game_time);
+            break;
+
+        case MENU_STATS:
+            if (require_player(player)) stats_print(&player->stats, player->name);
             break;
 
         default:
