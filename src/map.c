@@ -285,6 +285,8 @@ static TurnResult go_downstairs(Player *player, GameTime *time, Trip *trip) {
     player->stamina -= STAIR_STEP_STAMINA_COST;
     add_hours(time, 1);
     trip->day = time->day;
+    stats_register_floor_time(&player->stats, floorlog_elapsed(&trip->floor_log));
+    floorlog_printf(&trip->floor_log, "Переход на следующий уровень");
     ++trip->floor;
     player->gold += BASE_MAP_REWARD * trip->floor;
     snprintf(text, sizeof(text), "Вы перешли на этаж %d и получили %d золота.",
@@ -298,16 +300,34 @@ static TurnResult go_downstairs(Player *player, GameTime *time, Trip *trip) {
     return TURN_NEXT_FLOOR;
 }
 
+// сторона света для лога
+static const char *direction_name(int dx, int dy) {
+    if (dy < 0) return "север";
+    if (dy > 0) return "юг";
+    if (dx < 0) return "запад";
+    return "восток";
+}
+
 // один ход героя в сторону клетки (new_x, new_y)
 static TurnResult make_move(Map *map, Player *player, GameTime *time, Trip *trip,
                             const char item_names[ITEMS_COUNT][ITEM_LEN],
                             int new_x, int new_y) {
+    Entity *target;
+
     trip->last_event[0] = '\0';
 
     if (!spend_stamina(player, map->cells[new_y][new_x])) return TURN_RESCUED;
 
     entity_bleed_tick(map, player, trip);
     if (player->hp <= 0) return TURN_RESCUED;
+
+    // шаг — это перемещение на пустую клетку или на ягоды
+    target = entity_find(map, new_x, new_y);
+    if (target == NULL || target->type == ENT_HEAL) {
+        ++player->stats.steps;
+        floorlog_printf(&trip->floor_log, "Шаг на %s",
+                        direction_name(new_x - player->x, new_y - player->y));
+    }
 
     act_on_cell(map, player, trip, item_names, new_x, new_y);
     if (player->hp <= 0) return TURN_RESCUED;
@@ -347,10 +367,18 @@ static TurnResult play_floor(Player *player, GameTime *time, Trip *trip,
         return TURN_QUIT;
     }
 
+    if (trip->floor > player->stats.max_floor) player->stats.max_floor = trip->floor;
+    floorlog_open(&trip->floor_log, player->name, trip->floor, player->x, player->y);
+
     while (result == TURN_CONTINUE) {
         show_screen(map, player, time, trip);
         result = play_turn(map, player, time, trip, item_names);
     }
+
+    if (result == TURN_RESCUED) floorlog_printf(&trip->floor_log, "Экстренная эвакуация");
+    else if (result == TURN_HOME) floorlog_printf(&trip->floor_log, "Возвращение домой по лестнице");
+    else if (result == TURN_QUIT) floorlog_printf(&trip->floor_log, "Поход прерван");
+    floorlog_close(&trip->floor_log);
 
     map_destroy(&map);
     return result;
