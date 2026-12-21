@@ -25,6 +25,13 @@ static void set_cost(Farmhouse* house) {
     house->upgrade_cost = HOUSE_PRICE * ((int)house->level + 1);
 }
 
+// выставляем уровень жилья и связанные с ним значения
+void farmhouse_set_level(Farmhouse* house, HouseLevel level) {
+    house->level = level;
+    house->comfort = (int)level + 1;
+    set_cost(house);
+}
+
 // выделяем место под персонажа
 Player* new_player(void) {
     Player* player = (Player*)malloc(sizeof(Player));
@@ -71,6 +78,7 @@ Player* new_player(void) {
     player->farmhouse.level = TENT;
     player->farmhouse.comfort = 1;
     set_cost(&player->farmhouse);
+    stats_init(&player->stats);
 
     printf("Персонаж \"%s\" создан.\n", player->name);
     return player;
@@ -79,6 +87,7 @@ Player* new_player(void) {
 // очищаем память персонажа
 void free_player(Player** player) {
     if (player != NULL && *player != NULL) {
+        stats_print(&(*player)->stats, (*player)->name);
         printf("Память структуры по адресу %p освобождена\n", (void*)*player);
         free(*player);
         *player = NULL;
@@ -297,4 +306,61 @@ void search_item(const Player* player,
     }
     if (found) printf("\n");
     else printf("Предмета \"%s\" нет в рюкзаке.\n", search_name);
+}
+
+// ---------- статистика героя ----------
+
+// обнуляем статистику (новый персонаж)
+void stats_init(Stats *stats) {
+    if (stats == NULL) return;
+
+    stats->steps = 0;
+    stats->trees = 0;
+    stats->rocks = 0;
+    stats->heals = 0;
+    stats->monsters = 0;
+    stats->max_floor = 0;
+    stats->max_damage_dealt = 0;
+    stats->max_damage_taken = 0;
+    stats->min_floor_seconds = STATS_NO_RECORD;
+    stats->play_seconds = 0;
+    stats->session_start = time(NULL);
+}
+
+// время прошлых сессий + текущая сессия
+long stats_total_seconds(const Stats *stats) {
+    if (stats == NULL) return 0;
+    return stats->play_seconds + (long)difftime(time(NULL), stats->session_start);
+}
+
+// обновляем рекорд скорости этажа
+void stats_register_floor_time(Stats *stats, long seconds) {
+    if (stats == NULL) return;
+    if (stats->min_floor_seconds == STATS_NO_RECORD || seconds < stats->min_floor_seconds)
+        stats->min_floor_seconds = seconds;
+}
+
+// красивый вывод статистики
+void stats_print(const Stats *stats, const char *name) {
+    long total;
+
+    if (stats == NULL) return;
+    total = stats_total_seconds(stats);
+
+    printf("\n========== СТАТИСТИКА: %s ==========\n", name != NULL ? name : "?");
+    printf("Шагов в походах:            %ld\n", stats->steps);
+    printf("Добыто деревьев:            %ld\n", stats->trees);
+    printf("Добыто камней:              %ld\n", stats->rocks);
+    printf("Собрано аптечек (+):        %ld\n", stats->heals);
+    printf("Побеждено монстров (M):     %ld\n", stats->monsters);
+    printf("Рекорд глубины (этаж):      %ld\n", stats->max_floor);
+    printf("Макс. нанесённый урон:      %ld\n", stats->max_damage_dealt);
+    printf("Макс. полученный урон:      %ld\n", stats->max_damage_taken);
+    if (stats->min_floor_seconds == STATS_NO_RECORD)
+        printf("Рекорд скорости этажа:      пока нет\n");
+    else
+        printf("Рекорд скорости этажа:      %ld сек.\n", stats->min_floor_seconds);
+    printf("Время в игре:               %ld мин %ld сек (%ld сек.)\n",
+           total / SECONDS_IN_MINUTE, total % SECONDS_IN_MINUTE, total);
+    printf("==========================================\n");
 }
