@@ -2,6 +2,7 @@
 #define ENTITY_H
 
 #include "Player.h"
+#include "floorlog.h"
 
 #define EVENT_LEN 256
 #define TEXT_LEN 128
@@ -67,6 +68,7 @@ typedef struct Trip {
     int resources;
     int monsters;
     char last_event[EVENT_LEN];
+    FloorLog floor_log;
 } Trip;
 
 struct Map;
