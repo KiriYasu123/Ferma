@@ -183,6 +183,9 @@ static void gather_resource(Map *map, Player *player, Entity *entity, Trip *trip
 
     entity_remove_from_map(map, entity);
     ++trip->resources;
+    if (entity->type == ENT_TREE) ++player->stats.trees;
+    else ++player->stats.rocks;
+    floorlog_printf(&trip->floor_log, "Добыт ресурс: %s", item_names[entity->drop_item_id]);
 
     int slot = inventory_add_item(player, entity->drop_item_id);
     if (slot >= 0) {
@@ -207,6 +210,8 @@ static void pick_heal(Map *map, Player *player, Entity *entity, Trip *trip) {
     if (player->stamina > player->max_stamina) player->stamina = player->max_stamina;
 
     entity_remove_from_map(map, entity);
+    ++player->stats.heals;
+    floorlog_printf(&trip->floor_log, "Собраны целебные ягоды (+%d HP)", HEAL_HP);
     snprintf(text, sizeof(text), "Вы собрали целебные ягоды: +%d HP и +%d выносливости.",
              HEAL_HP, HEAL_STAMINA);
     add_event(trip, text);
@@ -224,6 +229,8 @@ static void player_hits(Player *player, Entity *monster, Trip *trip) {
 
     int damage = calculate_damage(player->attack, monster->defense);
     monster->hp -= damage;
+    if (damage > player->stats.max_damage_dealt) player->stats.max_damage_dealt = damage;
+    floorlog_printf(&trip->floor_log, "Удар по монстру: %d урона", damage);
     snprintf(text, sizeof(text), "Вы нанесли монстру %d урона.", damage);
     add_event(trip, text);
 
@@ -245,6 +252,8 @@ static void monster_hits(Player *player, Entity *monster, Trip *trip) {
 
     int damage = calculate_damage(monster->attack, player->defense);
     player->hp -= damage;
+    if (damage > player->stats.max_damage_taken) player->stats.max_damage_taken = damage;
+    floorlog_printf(&trip->floor_log, "Монстр ударил героя: %d урона", damage);
     snprintf(text, sizeof(text), "Монстр нанес вам %d урона.", damage);
     add_event(trip, text);
 
@@ -261,6 +270,9 @@ static void monster_defeated(Map *map, Player *player, Entity *monster, Trip *tr
 
     player->gold += monster->gold_reward;
     ++trip->monsters;
+    ++player->stats.monsters;
+    floorlog_printf(&trip->floor_log, "Побеждён монстр, получено %d золота",
+                    monster->gold_reward);
     entity_remove_from_map(map, monster);
     snprintf(text, sizeof(text), "Монстр побежден! Получено %d золота.", monster->gold_reward);
     add_event(trip, text);
@@ -328,6 +340,10 @@ void entity_bleed_tick(Map *map, Player *player, Trip *trip) {
         if (entity->hp <= 0) {
             player->gold += entity->gold_reward;
             ++trip->monsters;
+            ++player->stats.monsters;
+            floorlog_printf(&trip->floor_log,
+                            "Монстр погиб от кровотечения, получено %d золота",
+                            entity->gold_reward);
             entity_remove_from_map(map, entity);
             snprintf(text, sizeof(text), "Монстр погиб от кровотечения. Получено %d золота.",
                      entity->gold_reward);
